@@ -20,6 +20,7 @@ $releaseFiles = @(
   'popup.js',
   'shared.js',
   'theme.js',
+  'LICENSE',
   'README.md'
 )
 

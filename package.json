@@ -1,6 +1,7 @@
 {
   "name": "tack-social-video-downloader",
   "version": "0.5.1",
+  "license": "MIT",
   "private": true,
   "scripts": {
     "test": "node --test"

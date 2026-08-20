@@ -2,6 +2,7 @@
   if (window.__glassGrabReady) return;
   window.__glassGrabReady = true;
   const utils = globalThis.GlassGrabUtils;
+  const contentHelpers = globalThis.TackContentHelpers;
 
   function isVisible(element) {
     const style = getComputedStyle(element);
@@ -33,6 +34,9 @@
       const handle = xName.getAttribute("href")?.split("/").filter(Boolean)[0];
       if (handle) return cleanHandle(handle);
     }
+
+    const pageAuthor = contentHelpers.authorFromThreadsPostUrl(location.href);
+    if (pageAuthor) return cleanHandle(pageAuthor);
 
     const threadLinks = [...container.querySelectorAll('a[href^="/@"], a[href^="/"]')];
     for (const link of threadLinks) {
@@ -81,7 +85,7 @@
     return [...document.querySelectorAll("video")]
       .filter(isVisible)
       .map((video, index) => {
-        const poster = video.poster || video.getAttribute("poster") || "";
+        const poster = contentHelpers.findVideoPoster(video);
         const posterId = mediaId(poster);
         const apiRecord = apiRecords.find((record) => posterId && mediaId(record.poster || record.url) === posterId) || apiRecords[index];
         const sources = [...httpSources(video), apiRecord?.url].filter((url) => /^https?:/i.test(url || ""));

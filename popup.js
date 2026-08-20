@@ -194,7 +194,7 @@ async function requestPageScan(tabId) {
     if (!String(error.message).includes("Receiving end does not exist")) throw error;
     await chromeCall(chrome.scripting.executeScript, {
       target: { tabId },
-      files: ["shared.js", "content.js"]
+      files: ["shared.js", "content-helpers.js", "content.js"]
     });
     return chromeCall(chrome.tabs.sendMessage, tabId, { type: "SCAN_VISIBLE_VIDEOS" });
   }

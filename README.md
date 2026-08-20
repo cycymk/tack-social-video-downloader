@@ -14,7 +14,7 @@
 ## 從 Release 安裝
 
 1. 前往 [Releases](https://github.com/tackcrypto1031/tack-social-video-downloader/releases/latest)。
-2. 下載 `tack-social-video-downloader-v0.4.0.zip`。
+2. 下載最新的 `tack-social-video-downloader-vX.Y.Z.zip`。
 3. 將 ZIP 完整解壓縮到固定資料夾；安裝後請勿刪除該資料夾。
 4. 開啟 `chrome://extensions/`。
 5. 開啟右上角「開發人員模式」。

@@ -11,6 +11,7 @@ $releaseFiles = @(
   'manifest.json',
   'background.js',
   'content.js',
+  'content-helpers.js',
   'directory-store.js',
   'page-hook.js',
   'pixel-card.js',

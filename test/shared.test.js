@@ -1,0 +1,120 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const utils = require("../shared.js");
+
+test("builds the requested filename and only numbers repeated authors", () => {
+  const date = new Date(2026, 7, 20);
+  const videos = [
+    { author: "tack1031", url: "https://video.example/a.mp4" },
+    { author: "another", url: "https://video.example/b.mp4" },
+    { author: "tack1031", url: "https://video.example/c.mp4" }
+  ];
+
+  assert.equal(utils.filenameFor(videos[0], 0, videos, date), "tack1031 - 2026-08-20.mp4");
+  assert.equal(utils.filenameFor(videos[1], 1, videos, date), "another - 2026-08-20.mp4");
+  assert.equal(utils.filenameFor(videos[2], 2, videos, date), "tack1031 - 2026-08-20-2.mp4");
+});
+
+test("sanitizes paths before passing them to Chrome downloads", () => {
+  assert.equal(utils.sanitizeFolder("  Glass:Grab\\Threads/Today?  "), "GlassGrab/Threads/Today");
+  assert.equal(utils.sanitizeSegment("bad<name>. "), "badname");
+});
+
+test("keeps the highest resolution URL for an X video variant", () => {
+  const variants = [
+    { url: "https://video.twimg.com/ext_tw_video/1/pu/vid/avc1/320x568/clip.mp4", capturedAt: 1 },
+    { url: "https://video.twimg.com/ext_tw_video/1/pu/vid/avc1/720x1280/clip.mp4", capturedAt: 2 }
+  ];
+  const result = utils.bestCapturedVariants(variants);
+  assert.equal(result.length, 1);
+  assert.match(result[0].url, /720x1280/);
+});
+
+test("extracts the complete highest-quality MP4 from an X API video payload", () => {
+  const payload = {
+    data: {
+      tweetResult: {
+        result: {
+          legacy: {
+            extended_entities: {
+              media: [{
+                media_key: "13_2089896748969787392",
+                media_url_https: "https://pbs.twimg.com/amplify_video_thumb/2089896748969787392/img/preview.jpg",
+                original_info: { width: 1440, height: 1366 },
+                video_info: {
+                  duration_millis: 21386,
+                  variants: [
+                    { content_type: "application/x-mpegURL", url: "https://video.twimg.com/amplify_video/2089896748969787392/pl/master.m3u8" },
+                    { bitrate: 2176000, content_type: "video/mp4", url: "https://video.twimg.com/amplify_video/2089896748969787392/vid/avc1/758x720/medium.mp4" },
+                    { bitrate: 10368000, content_type: "video/mp4", url: "https://video.twimg.com/amplify_video/2089896748969787392/vid/avc1/1440x1366/high.mp4" }
+                  ]
+                }
+              }]
+            }
+          }
+        }
+      }
+    }
+  };
+
+  const records = utils.extractXMediaRecords(payload);
+  assert.equal(records.length, 1);
+  assert.equal(records[0].url, "https://video.twimg.com/amplify_video/2089896748969787392/vid/avc1/1440x1366/high.mp4");
+  assert.equal(records[0].poster, "https://pbs.twimg.com/amplify_video_thumb/2089896748969787392/img/preview.jpg");
+  assert.equal(records[0].duration, 21.386);
+  assert.deepEqual([records[0].width, records[0].height], [1440, 1366]);
+});
+
+test("never offers X HLS audio or fragmented MP4 segments as downloadable videos", () => {
+  const items = [
+    { url: "https://video.twimg.com/amplify_video/2089896748969787392/aud/mp4a/12000/15000/128000/audio.m4s", capturedAt: 30 },
+    { url: "https://video.twimg.com/amplify_video/2089896748969787392/vid/avc1/0/0/1440x1366/init.mp4", capturedAt: 20 },
+    { url: "https://video.twimg.com/amplify_video/2089896748969787392/vid/avc1/1440x1366/full.mp4?tag=29", capturedAt: 10 }
+  ];
+
+  const result = utils.bestCapturedVariants(items);
+  assert.deepEqual(result.map((item) => item.url), [items[2].url]);
+  assert.equal(utils.bestCapturedVariants(items.slice(0, 2)).length, 0);
+});
+
+test("manifest is valid MV3 and references local extension files", () => {
+  const root = path.resolve(__dirname, "..");
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "utf8"));
+  assert.equal(manifest.manifest_version, 3);
+  assert.equal(manifest.name, "塔克小工具 - 社群影片抓取插件");
+  assert.ok(manifest.permissions.includes("sidePanel"));
+  assert.equal(manifest.side_panel.default_path, "popup.html");
+  assert.equal(manifest.action.default_popup, undefined);
+  assert.ok(manifest.content_scripts.some((entry) => entry.matches.includes("https://www.threads.com/*")));
+  assert.ok(manifest.content_scripts.some((entry) => entry.world === "MAIN" && entry.js.includes("page-hook.js")));
+  assert.ok(fs.existsSync(path.join(root, manifest.background.service_worker)));
+  assert.ok(fs.existsSync(path.join(root, manifest.side_panel.default_path)));
+  for (const script of manifest.content_scripts.flatMap((entry) => entry.js)) {
+    assert.ok(fs.existsSync(path.join(root, script)));
+  }
+});
+
+test("side panel starts idle and scans only after the user presses Scan", () => {
+  const root = path.resolve(__dirname, "..");
+  const source = fs.readFileSync(path.join(root, "popup.js"), "utf8");
+  const initializeBody = source.match(/async function initialize\(\) \{([\s\S]*?)\n\}/)?.[1] || "";
+
+  assert.match(initializeBody, /renderIdle\(\)/);
+  assert.doesNotMatch(initializeBody, /\bscan\(\)/);
+  assert.match(source, /scanButton\.addEventListener\("click", scan\)/);
+});
+
+test("download cards attach a subtle pixel effect with reduced-motion fallback", () => {
+  const root = path.resolve(__dirname, "..");
+  const html = fs.readFileSync(path.join(root, "popup.html"), "utf8");
+  const script = fs.readFileSync(path.join(root, "popup.js"), "utf8");
+  const css = fs.readFileSync(path.join(root, "popup.css"), "utf8");
+
+  assert.match(html, /<script src="pixel-card\.js"><\/script>/);
+  assert.match(script, /pixelEffects\.attachAll\(elements\.content\)/);
+  assert.match(css, /\.video-card:hover/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.pixel-canvas \{ display: none; \}/);
+});

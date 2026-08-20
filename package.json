@@ -1,0 +1,8 @@
+{
+  "name": "tack-social-video-downloader",
+  "version": "0.4.0",
+  "private": true,
+  "scripts": {
+    "test": "node --test"
+  }
+}

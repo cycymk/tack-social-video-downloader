@@ -18,7 +18,7 @@ function looksLikeVideo(url, type) {
       !normalized.includes("/aud/") &&
       !/\/vid\/[^/]+\/\d+\/\d+\//.test(normalized);
   }
-  return type === "media" || /\.(mp4|m4v|mov)(?:[?#]|$)/.test(normalized);
+  return type === "media" || /\.(mp4|m4v|mov|gif)(?:[?#]|$)/.test(normalized);
 }
 
 function rememberMedia(details) {

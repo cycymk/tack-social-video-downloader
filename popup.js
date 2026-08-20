@@ -2,6 +2,7 @@ const state = {
   tabId: null,
   site: "",
   videos: [],
+  mediaFilter: "all",
   settings: {
     theme: "dark"
   },
@@ -21,6 +22,10 @@ const elements = {
   siteLabel: document.querySelector("#siteLabel"),
   scanButton: document.querySelector("#scanButton"),
   scanButtonLabel: document.querySelector("#scanButtonLabel"),
+  mediaFilters: document.querySelector("#mediaFilters"),
+  allFilterCount: document.querySelector("#allFilterCount"),
+  gifFilterCount: document.querySelector("#gifFilterCount"),
+  mp4FilterCount: document.querySelector("#mp4FilterCount"),
   themeButton: document.querySelector("#themeButton"),
   settingsButton: document.querySelector("#settingsButton"),
   closeSettingsButton: document.querySelector("#closeSettingsButton"),
@@ -65,7 +70,7 @@ function mergeVideos(visible, captured) {
     const url = direct || network?.url || "";
     if (!url) continue;
     usedUrls.add(url);
-    merged.push({ ...item, url });
+    merged.push({ ...item, url, mediaType: item.mediaType === "gif" ? "gif" : "mp4" });
   }
 
   const unique = [];
@@ -97,6 +102,7 @@ function escapeHtml(value) {
 
 function videoCard(video, index) {
   const dimensions = video.width && video.height ? `${video.width} × ${video.height}` : "已擷取媒體來源";
+  const format = video.mediaType === "gif" ? "GIF" : "MP4";
   const preview = video.poster
     ? `<img src="${escapeHtml(video.poster)}" alt="${escapeHtml(video.author)} 的影片預覽" />`
     : `<div class="preview-placeholder" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5.5v13l10-6.5L8 5.5Z"/></svg></div>`;
@@ -105,7 +111,8 @@ function videoCard(video, index) {
     <article class="video-card" style="animation-delay:${Math.min(index * 45, 180)}ms">
       <div class="preview">
         ${preview}
-        <span class="duration-chip">${escapeHtml(formatDuration(video.duration))}</span>
+        <span class="format-chip">${format}</span>
+        ${video.mediaType === "gif" ? "" : `<span class="duration-chip">${escapeHtml(formatDuration(video.duration))}</span>`}
       </div>
       <div class="video-info">
         <strong class="author">@${escapeHtml(video.author || "unknown")}</strong>
@@ -113,7 +120,7 @@ function videoCard(video, index) {
         <span class="filename" title="${escapeHtml(filenameFor(video, index))}">${escapeHtml(filenameFor(video, index))}</span>
         <button class="download-button" type="button" data-download-index="${index}">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 20h14"/></svg>
-          下載影片
+          下載${video.mediaType === "gif" ? " GIF" : "影片"}
         </button>
       </div>
     </article>`;
@@ -125,11 +132,44 @@ function setContent(html) {
   pixelEffects.attachAll(elements.content);
 }
 
+function isSupportedPageUrl(value) {
+  try {
+    const hostname = new URL(value).hostname.toLowerCase();
+    return ["threads.com", "threads.net", "x.com", "twitter.com", "pinterest.com"]
+      .some((domain) => hostname === domain || hostname.endsWith(`.${domain}`));
+  } catch {
+    return false;
+  }
+}
+
+function filteredVideoEntries() {
+  return state.videos
+    .map((video, index) => ({ video, index }))
+    .filter(({ video }) => state.mediaFilter === "all" || video.mediaType === state.mediaFilter);
+}
+
+function updateMediaFilters() {
+  const gifCount = state.videos.filter((video) => video.mediaType === "gif").length;
+  const mp4Count = state.videos.filter((video) => video.mediaType === "mp4").length;
+  elements.allFilterCount.textContent = String(state.videos.length);
+  elements.gifFilterCount.textContent = String(gifCount);
+  elements.mp4FilterCount.textContent = String(mp4Count);
+  elements.mediaFilters.hidden = state.videos.length === 0;
+  elements.mediaFilters.querySelectorAll("[data-media-filter]").forEach((button) => {
+    const active = button.dataset.mediaFilter === state.mediaFilter;
+    button.classList.toggle("is-active", active);
+    button.setAttribute("aria-pressed", String(active));
+  });
+}
+
 function renderVideos() {
   const count = state.videos.length;
-  elements.resultCount.textContent = count ? `找到 ${count} 部影片` : "沒有找到影片";
-  elements.downloadSummary.textContent = `${count} 部影片`;
-  elements.downloadBar.classList.toggle("is-hidden", count === 0);
+  const entries = filteredVideoEntries();
+  const filterLabel = state.mediaFilter === "all" ? "媒體" : state.mediaFilter.toUpperCase();
+  elements.resultCount.textContent = count ? (state.mediaFilter === "all" ? `找到 ${count} 個媒體` : `${filterLabel} ${entries.length} 個`) : "沒有找到媒體";
+  elements.downloadSummary.textContent = `${entries.length} 個${filterLabel}`;
+  elements.downloadBar.classList.toggle("is-hidden", entries.length === 0);
+  updateMediaFilters();
 
   if (!count) {
     setContent(`
@@ -141,13 +181,24 @@ function renderVideos() {
     return;
   }
 
-  setContent(`<div class="video-list">${state.videos.map(videoCard).join("")}</div>`);
+  if (!entries.length) {
+    setContent(`
+      <div class="empty-state">
+        <div class="idle-scan-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 9V6a2 2 0 0 1 2-2h3M15 4h3a2 2 0 0 1 2 2v3M20 15v3a2 2 0 0 1-2 2h-3M9 20H6a2 2 0 0 1-2-2v-3"/><circle cx="12" cy="12" r="3"/></svg></div>
+        <strong>目前沒有 ${filterLabel}</strong>
+        <p>切換到其他分類，或重新掃描目前畫面。</p>
+      </div>`);
+    return;
+  }
+
+  setContent(`<div class="video-list">${entries.map(({ video, index }) => videoCard(video, index)).join("")}</div>`);
   elements.content.querySelectorAll("[data-download-index]").forEach((button) => {
     button.addEventListener("click", () => downloadOne(Number(button.dataset.downloadIndex), button));
   });
 }
 
 function renderError(message) {
+  elements.mediaFilters.hidden = true;
   elements.resultCount.textContent = "無法掃描";
   elements.downloadBar.classList.add("is-hidden");
   setContent(`
@@ -159,6 +210,8 @@ function renderError(message) {
 }
 
 function showLoading() {
+  state.mediaFilter = "all";
+  elements.mediaFilters.hidden = true;
   elements.scanButton.classList.add("is-spinning");
   elements.scanButton.disabled = true;
   elements.scanButtonLabel.textContent = "掃描中";
@@ -174,6 +227,8 @@ function showLoading() {
 
 function renderIdle() {
   state.videos = [];
+  state.mediaFilter = "all";
+  elements.mediaFilters.hidden = true;
   elements.siteLabel.textContent = `等待掃描 · v${extensionVersion}`;
   elements.resultCount.textContent = "尚未掃描";
   elements.downloadBar.classList.add("is-hidden");
@@ -204,8 +259,8 @@ async function scan() {
   showLoading();
   try {
     const [tab] = await chromeCall(chrome.tabs.query, { active: true, currentWindow: true });
-    if (!tab?.id || !/^https:\/\/(?:www\.)?(?:threads\.(?:com|net)|x\.com|twitter\.com)\//i.test(tab.url || "")) {
-      throw new Error("請先開啟 Threads 或 X，並將要下載的影片捲到畫面中。");
+    if (!tab?.id || !isSupportedPageUrl(tab.url || "")) {
+      throw new Error("請先開啟 Threads、X 或 Pinterest，並將要下載的媒體捲到畫面中。");
     }
 
     state.tabId = tab.id;
@@ -216,7 +271,8 @@ async function scan() {
 
     if (!pageResult?.ok) throw new Error("無法讀取目前頁面，請重新整理後再試一次。");
     state.site = pageResult.site;
-    state.videos = mergeVideos(pageResult.items || [], networkResult?.items || []);
+    const capturedItems = pageResult.site === "Pinterest" ? [] : (networkResult?.items || []);
+    state.videos = mergeVideos(pageResult.items || [], capturedItems);
     elements.siteLabel.textContent = `${state.site} · v${extensionVersion} · 僅讀取目前畫面`;
     renderVideos();
     if (!state.videos.length && (pageResult.items || []).some((item) => item.needsPageReload)) {
@@ -264,7 +320,7 @@ async function downloadOne(index, button, selectedDirectory = undefined) {
   }
 
   try {
-    if (directoryStore.isSupported()) {
+    if (directoryStore.isSupported() && state.directoryHandle) {
       const directory = selectedDirectory || await ensureDownloadDirectory();
       const result = await directoryStore.saveUrl(directory, video.url, filenameFor(video, index));
       showToast(`已儲存至 ${result.directoryName} / ${result.filename}`);
@@ -273,7 +329,7 @@ async function downloadOne(index, button, selectedDirectory = undefined) {
         type: "DOWNLOAD_MEDIA",
         url: video.url,
         filename: filenameFor(video, index),
-        saveAs: true
+        saveAs: false
       });
       if (!result?.ok) throw new Error(result?.error || "下載失敗");
       showToast(`已開始下載 ${filenameFor(video, index)}`);
@@ -301,8 +357,9 @@ async function downloadAll() {
   let completed = 0;
   let selectedDirectory;
   try {
-    if (directoryStore.isSupported()) selectedDirectory = await ensureDownloadDirectory();
-    for (let index = 0; index < state.videos.length; index += 1) {
+    if (directoryStore.isSupported() && state.directoryHandle) selectedDirectory = await ensureDownloadDirectory();
+    const indexes = filteredVideoEntries().map(({ index }) => index);
+    for (const index of indexes) {
       if (await downloadOne(index, undefined, selectedDirectory)) completed += 1;
     }
   } catch (error) {
@@ -310,7 +367,7 @@ async function downloadAll() {
   }
   elements.downloadAllButton.disabled = false;
   elements.downloadAllButton.innerHTML = original;
-  showToast(`已送出 ${completed} / ${state.videos.length} 部影片`);
+  showToast(`已送出 ${completed} / ${filteredVideoEntries().length} 個媒體`);
 }
 
 function applyTheme(theme) {
@@ -351,8 +408,8 @@ function updateFolderDisplay(permission = "prompt") {
 
   elements.chooseFolderButton.disabled = false;
   if (!state.directoryHandle) {
-    elements.folderName.textContent = "尚未選擇資料夾";
-    elements.folderStatus.textContent = "下載時會開啟系統選擇視窗";
+    elements.folderName.textContent = "Chrome 預設下載資料夾";
+    elements.folderStatus.textContent = "通常是 Downloads；不需要額外磁碟權限";
     return;
   }
 
@@ -399,6 +456,12 @@ async function initialize() {
 }
 
 elements.scanButton.addEventListener("click", scan);
+elements.mediaFilters.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-media-filter]");
+  if (!button) return;
+  state.mediaFilter = button.dataset.mediaFilter;
+  renderVideos();
+});
 elements.themeButton.addEventListener("click", async () => {
   const next = theme.nextTheme(document.documentElement.dataset.theme);
   applyTheme(next);

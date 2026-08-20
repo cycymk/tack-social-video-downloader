@@ -24,7 +24,7 @@
 
   function extensionFromUrl(url) {
     try {
-      const match = new URL(url).pathname.match(/\.(mp4|m4v|mov)$/i);
+      const match = new URL(url).pathname.match(/\.(mp4|m4v|mov|gif)$/i);
       return match ? match[1].toLowerCase() : "mp4";
     } catch {
       return "mp4";

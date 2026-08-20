@@ -44,6 +44,12 @@
         </button>
       </section>
 
+      <nav class="media-filters" id="mediaFilters" aria-label="媒體格式分類" hidden>
+        <button class="media-filter is-active" type="button" data-media-filter="all" aria-pressed="true">全部 <span id="allFilterCount">0</span></button>
+        <button class="media-filter" type="button" data-media-filter="gif" aria-pressed="false">GIF <span id="gifFilterCount">0</span></button>
+        <button class="media-filter" type="button" data-media-filter="mp4" aria-pressed="false">MP4 <span id="mp4FilterCount">0</span></button>
+      </nav>
+
       <section id="content" class="content" aria-live="polite">
         <div class="idle-state" id="idleState">
           <div class="idle-scan-icon" aria-hidden="true">
@@ -85,15 +91,15 @@
           <svg viewBox="0 0 24 24"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H10l2 2h6.5A2.5 2.5 0 0 1 21 9.5v7A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5v-9Z"/></svg>
         </div>
         <div class="folder-choice-copy">
-          <strong id="folderName">尚未選擇資料夾</strong>
-          <small id="folderStatus">下載時會開啟系統選擇視窗</small>
+          <strong id="folderName">Chrome 預設下載資料夾</strong>
+          <small id="folderStatus">通常是 Downloads；不需要額外磁碟權限</small>
         </div>
       </div>
       <button class="primary-button full-width choose-folder-button" id="chooseFolderButton" type="button">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H10l2 2h6.5A2.5 2.5 0 0 1 21 9.5v7A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5v-9Z"/></svg>
         選擇資料夾
       </button>
-      <p class="field-help">影片會直接儲存到你選擇的資料夾。基於 Chrome 隱私保護，插件只會顯示資料夾名稱。</p>
+      <p class="field-help">未自訂時會使用 Chrome 的預設下載資料夾，即使位於系統槽也可正常下載。若要改存桌面或其他位置，再按「選擇資料夾」授權即可。</p>
 
       <div class="filename-example">
         <span class="eyebrow">檔名範例</span>

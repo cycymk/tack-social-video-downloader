@@ -32,3 +32,13 @@ test("side panel exposes a native folder chooser instead of a typed subfolder", 
   assert.doesNotMatch(html, /id="folderInput"/);
   assert.match(script, /directoryStore\.saveUrl\(directory, video\.url, filenameFor\(video, index\)\)/);
 });
+
+test("a fresh install downloads to Chrome's default Downloads folder without asking for filesystem permission", () => {
+  const root = path.resolve(__dirname, "..");
+  const html = fs.readFileSync(path.join(root, "popup.html"), "utf8");
+  const script = fs.readFileSync(path.join(root, "popup.js"), "utf8");
+
+  assert.match(html, /Chrome 預設下載資料夾/);
+  assert.match(script, /directoryStore\.isSupported\(\) && state\.directoryHandle/);
+  assert.match(script, /saveAs: false/);
+});

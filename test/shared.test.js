@@ -18,6 +18,14 @@ test("builds the requested filename and only numbers repeated authors", () => {
   assert.equal(utils.filenameFor(videos[2], 2, videos, date), "tack1031 - 2026-08-20-2.mp4");
 });
 
+test("preserves a Pinterest GIF extension in the generated filename", () => {
+  const video = { author: "tacklin1031", url: "https://i.pinimg.com/originals/example.gif" };
+  assert.equal(
+    utils.filenameFor(video, 0, [video], new Date(2026, 7, 20)),
+    "tacklin1031 - 2026-08-20.gif"
+  );
+});
+
 test("sanitizes paths before passing them to Chrome downloads", () => {
   assert.equal(utils.sanitizeFolder("  Glass:Grab\\Threads/Today?  "), "GlassGrab/Threads/Today");
   assert.equal(utils.sanitizeSegment("bad<name>. "), "badname");
@@ -85,6 +93,9 @@ test("manifest is valid MV3 and references local extension files", () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "utf8"));
   assert.equal(manifest.manifest_version, 3);
   assert.equal(manifest.name, "塔克小工具 - 社群影片抓取插件");
+  assert.ok(manifest.host_permissions.includes("https://*.pinterest.com/*"));
+  assert.ok(manifest.host_permissions.includes("https://*.pinimg.com/*"));
+  assert.ok(manifest.content_scripts.some((entry) => entry.matches.includes("https://*.pinterest.com/*") && entry.js.includes("content.js")));
   assert.ok(manifest.permissions.includes("sidePanel"));
   assert.equal(manifest.side_panel.default_path, "popup.html");
   assert.equal(manifest.action.default_popup, undefined);
@@ -117,4 +128,16 @@ test("download cards attach a subtle pixel effect with reduced-motion fallback",
   assert.match(script, /pixelEffects\.attachAll\(elements\.content\)/);
   assert.match(css, /\.video-card:hover/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.pixel-canvas \{ display: none; \}/);
+});
+
+test("media results default to All and expose GIF and MP4 filters", () => {
+  const root = path.resolve(__dirname, "..");
+  const html = fs.readFileSync(path.join(root, "popup.html"), "utf8");
+  const script = fs.readFileSync(path.join(root, "popup.js"), "utf8");
+
+  assert.match(html, /data-media-filter="all"/);
+  assert.match(html, /data-media-filter="gif"/);
+  assert.match(html, /data-media-filter="mp4"/);
+  assert.match(script, /mediaFilter: "all"/);
+  assert.match(script, /filteredVideoEntries\(\)/);
 });

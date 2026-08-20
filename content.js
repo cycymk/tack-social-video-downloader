@@ -80,6 +80,60 @@
     }
   }
 
+  function pinterestPinId() {
+    return location.pathname.match(/\/pin\/(\d+)/i)?.[1] || "";
+  }
+
+  function decoratePinterestRecords(records) {
+    return records.map((record, index) => ({
+      ...record,
+      domIndex: index,
+      postUrl: location.href,
+      sources: [record.url],
+      hasBlobSource: false,
+      needsPageReload: false
+    }));
+  }
+
+  function pinterestMediaRecordsFromDocument() {
+    const pinId = pinterestPinId();
+    if (!pinId) return [];
+    const records = [];
+    const seen = new Set();
+    for (const script of document.scripts) {
+      const source = script.textContent || "";
+      if (!source.includes(pinId) || !source.includes("__PWS_RELAY_REGISTER_COMPLETED_REQUEST__")) continue;
+      for (const payload of contentHelpers.parsePinterestRelayPayloads(source)) {
+        for (const record of contentHelpers.extractPinterestMedia(payload, pinId)) {
+          if (seen.has(record.url)) continue;
+          seen.add(record.url);
+          records.push(record);
+        }
+      }
+    }
+    return decoratePinterestRecords(records);
+  }
+
+  async function pinterestMediaRecords() {
+    const pinId = pinterestPinId();
+    if (!pinId) return [];
+
+    const embedded = pinterestMediaRecordsFromDocument();
+    if (embedded.length) return embedded;
+
+    try {
+      const response = await fetch(location.href, {
+        cache: "no-store",
+        credentials: "include"
+      });
+      if (!response.ok) return [];
+      const html = await response.text();
+      return decoratePinterestRecords(contentHelpers.extractPinterestMediaFromHtml(html, pinId));
+    } catch {
+      return [];
+    }
+  }
+
   function scanVisibleVideos() {
     const apiRecords = xMediaRecords();
     return [...document.querySelectorAll("video")]
@@ -99,19 +153,37 @@
           needsPageReload: /^blob:/i.test(video.currentSrc || video.src || "") && !apiRecord?.url,
           duration: Number.isFinite(video.duration) ? video.duration : (apiRecord?.duration || 0),
           width: video.videoWidth || apiRecord?.width || Math.round(video.getBoundingClientRect().width),
-          height: video.videoHeight || apiRecord?.height || Math.round(video.getBoundingClientRect().height)
+          height: video.videoHeight || apiRecord?.height || Math.round(video.getBoundingClientRect().height),
+          mediaType: "mp4"
         };
       });
   }
 
+  async function scanCurrentMedia() {
+    if (pinterestPinId()) {
+      // A Pinterest Pin page also renders autoplay ads and recommendations.
+      // Only the structured payload for the Pin ID in the current URL is safe to return.
+      return pinterestMediaRecords();
+    }
+    return scanVisibleVideos();
+  }
+
+  function currentSite() {
+    if (location.hostname.includes("pinterest")) return "Pinterest";
+    if (location.hostname.includes("threads")) return "Threads";
+    return "X";
+  }
+
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message?.type !== "SCAN_VISIBLE_VIDEOS") return false;
-    sendResponse({
-      ok: true,
-      site: location.hostname.includes("threads") ? "Threads" : "X",
-      pageUrl: location.href,
-      items: scanVisibleVideos()
-    });
-    return false;
+    scanCurrentMedia()
+      .then((items) => sendResponse({
+        ok: true,
+        site: currentSite(),
+        pageUrl: location.href,
+        items
+      }))
+      .catch((error) => sendResponse({ ok: false, error: error?.message || "掃描失敗" }));
+    return true;
   });
 })();

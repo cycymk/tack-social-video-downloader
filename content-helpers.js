@@ -52,7 +52,161 @@
     return "";
   }
 
-  const api = Object.freeze({ authorFromThreadsPostUrl, findVideoPoster, overlapScore });
+  function parsePinterestRelayPayloads(scriptText) {
+    const marker = "__PWS_RELAY_REGISTER_COMPLETED_REQUEST__";
+    const payloads = [];
+    let cursor = 0;
+
+    while (cursor < String(scriptText || "").length) {
+      const markerIndex = scriptText.indexOf(marker, cursor);
+      if (markerIndex < 0) break;
+      const callStart = scriptText.indexOf("(", markerIndex + marker.length);
+      if (callStart < 0) break;
+
+      let separator = -1;
+      let quote = "";
+      let escaped = false;
+      for (let index = callStart + 1; index < scriptText.length; index += 1) {
+        const char = scriptText[index];
+        if (escaped) { escaped = false; continue; }
+        if (char === "\\") { escaped = true; continue; }
+        if (quote) {
+          if (char === quote) quote = "";
+          continue;
+        }
+        if (char === '"' || char === "'") { quote = char; continue; }
+        if (char === ",") { separator = index; break; }
+      }
+      if (separator < 0) break;
+
+      const jsonStart = scriptText.indexOf("{", separator + 1);
+      if (jsonStart < 0) break;
+      let depth = 0;
+      quote = "";
+      escaped = false;
+      let jsonEnd = -1;
+      for (let index = jsonStart; index < scriptText.length; index += 1) {
+        const char = scriptText[index];
+        if (escaped) { escaped = false; continue; }
+        if (char === "\\") { escaped = true; continue; }
+        if (quote) {
+          if (char === quote) quote = "";
+          continue;
+        }
+        if (char === '"') { quote = char; continue; }
+        if (char === "{") depth += 1;
+        if (char === "}") {
+          depth -= 1;
+          if (depth === 0) { jsonEnd = index + 1; break; }
+        }
+      }
+
+      if (jsonEnd > jsonStart) {
+        try { payloads.push(JSON.parse(scriptText.slice(jsonStart, jsonEnd))); } catch {}
+        cursor = jsonEnd;
+      } else {
+        cursor = separator + 1;
+      }
+    }
+    return payloads;
+  }
+
+  function findPinterestPin(payload, pinId) {
+    const visited = new WeakSet();
+    let match = null;
+    function visit(value) {
+      if (match || !value || typeof value !== "object" || visited.has(value)) return;
+      visited.add(value);
+      if (String(value.entityId || "") === String(pinId) && (value.embed || value.videos || value.images_orig)) {
+        match = value;
+        return;
+      }
+      for (const child of Object.values(value)) visit(child);
+    }
+    visit(payload);
+    return match;
+  }
+
+  function pinterestPoster(pin, fallback = "") {
+    return pin.images_736x?.url || pin.images_564x?.url || pin.images_474x?.url || pin.images_orig?.url || fallback;
+  }
+
+  function normalizedDuration(value) {
+    const duration = Number(value) || 0;
+    return duration > 1000 ? Math.round(duration) / 1000 : duration;
+  }
+
+  function extractPinterestMedia(payload, pinId) {
+    const pin = findPinterestPin(payload, pinId);
+    if (!pin) return [];
+    const author = pin.pinner?.username || pin.nativeCreator?.username || pin.originPinner?.username || "pinterest";
+    const records = [];
+    const seen = new Set();
+
+    const gifUrl = pin.embed?.type === "gif" ? pin.embed.src : (/\.gif(?:[?#]|$)/i.test(pin.images_orig?.url || "") ? pin.images_orig.url : "");
+    if (/^https?:/i.test(gifUrl || "")) {
+      const size = pin.images_736x || pin.images_564x || pin.images_474x || pin.images_orig || {};
+      records.push({
+        author,
+        duration: 0,
+        height: Number(size.height) || 0,
+        mediaType: "gif",
+        poster: pinterestPoster(pin, gifUrl),
+        url: gifUrl,
+        width: Number(size.width) || 0
+      });
+      seen.add(gifUrl);
+    }
+
+    const visited = new WeakSet();
+    function visitVideoLists(value) {
+      if (!value || typeof value !== "object" || visited.has(value)) return;
+      visited.add(value);
+      if (value.video_list && typeof value.video_list === "object") {
+        const candidates = Object.values(value.video_list)
+          .filter((item) => /^https?:/i.test(item?.url || "") && /\.mp4(?:[?#]|$)/i.test(item.url))
+          .sort((a, b) => ((Number(b.width) || 0) * (Number(b.height) || 0)) - ((Number(a.width) || 0) * (Number(a.height) || 0)));
+        const best = candidates[0];
+        if (best && !seen.has(best.url)) {
+          records.push({
+            author,
+            duration: normalizedDuration(best.duration),
+            height: Number(best.height) || 0,
+            mediaType: "mp4",
+            poster: pinterestPoster(pin),
+            url: best.url,
+            width: Number(best.width) || 0
+          });
+          seen.add(best.url);
+        }
+      }
+      for (const child of Object.values(value)) visitVideoLists(child);
+    }
+    visitVideoLists(pin.videos || pin.storyPinData || pin);
+    return records;
+  }
+
+  function extractPinterestMediaFromHtml(html, pinId) {
+    const records = [];
+    const seen = new Set();
+    for (const payload of parsePinterestRelayPayloads(String(html || ""))) {
+      for (const record of extractPinterestMedia(payload, pinId)) {
+        if (seen.has(record.url)) continue;
+        seen.add(record.url);
+        records.push(record);
+      }
+    }
+    return records;
+  }
+
+  const api = Object.freeze({
+    authorFromThreadsPostUrl,
+    findVideoPoster,
+    overlapScore,
+    parsePinterestRelayPayloads,
+    extractPinterestMedia,
+    extractPinterestMediaFromHtml
+  });
   root.TackContentHelpers = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(globalThis);

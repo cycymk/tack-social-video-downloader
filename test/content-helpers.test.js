@@ -35,3 +35,50 @@ test("finds a Threads cover image that occupies the same rectangle as the video"
 
   assert.equal(helpers.findVideoPoster(video), "https://cdn.example/video-cover.jpg");
 });
+
+test("extracts an original Pinterest GIF, preview, and pinner from Relay data", () => {
+  const pin = {
+    entityId: "439452876157736614",
+    embed: { type: "gif", src: "https://i.pinimg.com/originals/f9/db/bf/original.gif" },
+    images_736x: { url: "https://i.pinimg.com/736x/f9/db/bf/preview.jpg", width: 500, height: 333 },
+    images_orig: { url: "https://i.pinimg.com/originals/f9/db/bf/original.gif" },
+    pinner: { username: "tacklin1031" }
+  };
+  const payload = { data: { v3GetPinQueryv2: { data: pin } } };
+
+  assert.deepEqual(helpers.extractPinterestMedia(payload, pin.entityId), [{
+    author: "tacklin1031",
+    duration: 0,
+    height: 333,
+    mediaType: "gif",
+    poster: "https://i.pinimg.com/736x/f9/db/bf/preview.jpg",
+    url: "https://i.pinimg.com/originals/f9/db/bf/original.gif",
+    width: 500
+  }]);
+});
+
+test("selects the highest-resolution Pinterest MP4 and ignores HLS", () => {
+  const payload = { data: { pin: {
+    entityId: "123",
+    pinner: { username: "maker" },
+    images_736x: { url: "https://i.pinimg.com/736x/preview.jpg" },
+    videos: { video_list: {
+      V_HLSV4: { url: "https://v.pinimg.com/master.m3u8", width: 1920, height: 1080 },
+      V_360P: { url: "https://v.pinimg.com/360p.mp4", width: 640, height: 360, duration: 12000 },
+      V_720P: { url: "https://v.pinimg.com/720p.mp4", width: 1280, height: 720, duration: 12000 }
+    } }
+  } } };
+
+  const [record] = helpers.extractPinterestMedia(payload, "123");
+  assert.equal(record.url, "https://v.pinimg.com/720p.mp4");
+  assert.equal(record.mediaType, "mp4");
+  assert.equal(record.duration, 12);
+  assert.deepEqual([record.width, record.height], [1280, 720]);
+});
+
+test("parses the JSON payload argument from a Pinterest Relay registration script", () => {
+  const script = 'window.__PWS_RELAY_REGISTER_COMPLETED_REQUEST__("%7B%7D", {"data":{"pin":{"entityId":"439452876157736614"}}});';
+  const payloads = helpers.parsePinterestRelayPayloads(script);
+  assert.equal(payloads.length, 1);
+  assert.equal(payloads[0].data.pin.entityId, "439452876157736614");
+});

@@ -117,7 +117,8 @@
     function visit(value) {
       if (match || !value || typeof value !== "object" || visited.has(value)) return;
       visited.add(value);
-      if (String(value.entityId || "") === String(pinId) && (value.embed || value.videos || value.images_orig)) {
+      if (String(value.entityId || "") === String(pinId) &&
+          (value.embed || value.videos || value.images_orig || value.storyPinData || value.story_pin_data)) {
         match = value;
         return;
       }
@@ -158,31 +159,39 @@
       seen.add(gifUrl);
     }
 
+    const candidates = new Map();
     const visited = new WeakSet();
-    function visitVideoLists(value) {
+    function visitVideoBranches(value, insideVideoBranch = false) {
       if (!value || typeof value !== "object" || visited.has(value)) return;
       visited.add(value);
-      if (value.video_list && typeof value.video_list === "object") {
-        const candidates = Object.values(value.video_list)
-          .filter((item) => /^https?:/i.test(item?.url || "") && /\.mp4(?:[?#]|$)/i.test(item.url))
-          .sort((a, b) => ((Number(b.width) || 0) * (Number(b.height) || 0)) - ((Number(a.width) || 0) * (Number(a.height) || 0)));
-        const best = candidates[0];
-        if (best && !seen.has(best.url)) {
-          records.push({
-            author,
-            duration: normalizedDuration(best.duration),
-            height: Number(best.height) || 0,
-            mediaType: "mp4",
-            poster: pinterestPoster(pin),
-            url: best.url,
-            width: Number(best.width) || 0
-          });
-          seen.add(best.url);
-        }
+      if (insideVideoBranch && /^https?:/i.test(value.url || "") && /\.mp4(?:[?#]|$)/i.test(value.url)) {
+        candidates.set(value.url, value);
       }
-      for (const child of Object.values(value)) visitVideoLists(child);
+      for (const [key, child] of Object.entries(value)) {
+        visitVideoBranches(child, insideVideoBranch || /video/i.test(key));
+      }
     }
-    visitVideoLists(pin.videos || pin.storyPinData || pin);
+    visitVideoBranches(pin);
+
+    const best = [...candidates.values()]
+      .sort((a, b) => {
+        const resolutionDifference = ((Number(b.width) || 0) * (Number(b.height) || 0)) -
+          ((Number(a.width) || 0) * (Number(a.height) || 0));
+        return resolutionDifference || (Number(b.bitrate) || 0) - (Number(a.bitrate) || 0);
+      })[0];
+    if (best && !seen.has(best.url)) {
+      const fallbackSize = pin.images_736x || pin.images_564x || pin.images_474x || pin.images_orig || {};
+      records.push({
+        author,
+        duration: normalizedDuration(best.duration),
+        height: Number(best.height) || Number(fallbackSize.height) || 0,
+        mediaType: "mp4",
+        poster: best.thumbnail || pinterestPoster(pin),
+        url: best.url,
+        width: Number(best.width) || Number(fallbackSize.width) || 0
+      });
+      seen.add(best.url);
+    }
     return records;
   }
 

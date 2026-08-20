@@ -7,7 +7,7 @@
 
 ## 功能
 
-- X／Threads／Pinterest 當前畫面影片與 GIF 掃描及預覽。
+- X／Threads／Pinterest（包含 Idea／Story Pin）當前畫面影片與 GIF 掃描及預覽。
 - 全部／GIF／MP4 分類切換。
 - 最高畫質完整 MP4 下載。
 - Chrome 原生側邊欄與手動掃描。

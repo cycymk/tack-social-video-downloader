@@ -76,6 +76,45 @@ test("selects the highest-resolution Pinterest MP4 and ignores HLS", () => {
   assert.deepEqual([record.width, record.height], [1280, 720]);
 });
 
+test("extracts an Idea Pin MP4 from storyPinData videoDataV2", () => {
+  const payload = { data: { pin: {
+    entityId: "21673641953511891",
+    pinner: { username: "natsornet" },
+    images_736x: { url: "https://i.pinimg.com/736x/story-cover.jpg", width: 576, height: 1024 },
+    storyPinData: {
+      pages: [{ blocks: [{ videoDataV2: {
+        videoList: {
+          vHLSV3MOBILE: {
+            url: "https://v1.pinimg.com/videos/iht/hls/story.m3u8",
+            width: 576,
+            height: 1024,
+            duration: 18533
+          }
+        },
+        videoList720P: {
+          v720P: {
+            thumbnail: "https://i.pinimg.com/videos/thumbnails/originals/story.jpg",
+            url: "https://v1.pinimg.com/videos/iht/expMp4/story_720w.mp4",
+            width: 576,
+            height: 1024,
+            duration: 18533
+          }
+        }
+      } }] }]
+    }
+  } } };
+
+  assert.deepEqual(helpers.extractPinterestMedia(payload, "21673641953511891"), [{
+    author: "natsornet",
+    duration: 18.533,
+    height: 1024,
+    mediaType: "mp4",
+    poster: "https://i.pinimg.com/videos/thumbnails/originals/story.jpg",
+    url: "https://v1.pinimg.com/videos/iht/expMp4/story_720w.mp4",
+    width: 576
+  }]);
+});
+
 test("parses the JSON payload argument from a Pinterest Relay registration script", () => {
   const script = 'window.__PWS_RELAY_REGISTER_COMPLETED_REQUEST__("%7B%7D", {"data":{"pin":{"entityId":"439452876157736614"}}});';
   const payloads = helpers.parsePinterestRelayPayloads(script);

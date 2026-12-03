@@ -255,12 +255,150 @@ async function requestPageScan(tabId) {
   }
 }
 
+// ---- YouTube (via the local yt-dlp native messaging host) -------------------
+
+const youtube = {
+  port: null,
+  requests: new Map(),
+  nextRequestId: 1,
+  jobs: new Map(),
+  current: null
+};
+
+function youtubePort() {
+  if (youtube.port) return youtube.port;
+  const port = chrome.runtime.connect({ name: "youtube" });
+  port.onMessage.addListener((message) => {
+    if (message?.requestId && youtube.requests.has(message.requestId)) {
+      youtube.requests.get(message.requestId)(message);
+      youtube.requests.delete(message.requestId);
+    } else if (message?.type === "jobs") {
+      for (const job of message.jobs) youtube.jobs.set(job.id, job);
+      updateYouTubeStatus();
+    } else if (message?.type === "job") {
+      const previous = youtube.jobs.get(message.job.id);
+      youtube.jobs.set(message.job.id, message.job);
+      updateYouTubeStatus();
+      if (previous?.status === "running" && message.job.status === "done") showToast(`已儲存：${message.job.file || message.job.title}`);
+      if (previous?.status !== "error" && message.job.status === "error") showToast(`下載失敗：${message.job.message || ""}`);
+    }
+  });
+  port.onDisconnect.addListener(() => { youtube.port = null; });
+  youtube.port = port;
+  return port;
+}
+
+function youtubeRequest(message) {
+  return new Promise((resolve) => {
+    const requestId = youtube.nextRequestId++;
+    youtube.requests.set(requestId, resolve);
+    youtubePort().postMessage({ ...message, requestId });
+  });
+}
+
+function latestYouTubeJob(url, format) {
+  return [...youtube.jobs.values()].filter((job) => job.url === url && job.format === format).pop();
+}
+
+function youtubeJobLabel(job) {
+  if (!job) return "";
+  if (job.status === "running") return `${Math.round(job.percent || 0)}% ${job.text || ""}`.trim();
+  if (job.status === "done") return `完成：${job.file || ""}`;
+  return `失敗：${job.message || ""}`;
+}
+
+function updateYouTubeStatus() {
+  const info = youtube.current;
+  if (!info) return;
+  for (const format of ["mp4", "mp3"]) {
+    const job = latestYouTubeJob(info.url, format);
+    const status = elements.content.querySelector(`[data-yt-status="${format}"]`);
+    const button = elements.content.querySelector(`[data-yt-download="${format}"]`);
+    if (status) {
+      status.textContent = youtubeJobLabel(job) || (format === "mp4" ? "最高畫質 MP4（影像＋聲音合併）" : "最高音質 MP3（含封面與資訊）");
+      status.title = status.textContent;
+    }
+    if (button) button.disabled = job?.status === "running";
+  }
+}
+
+function youtubeCard(info) {
+  const button = (format, label) => `
+    <span class="filename" data-yt-status="${format}"></span>
+    <button class="download-button" type="button" data-yt-download="${format}">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 20h14"/></svg>
+      ${label}
+    </button>`;
+  return `
+    <div class="video-list">
+      <article class="video-card">
+        <div class="preview">
+          <img src="${escapeHtml(info.thumbnail)}" alt="${escapeHtml(info.title)} 的影片預覽" />
+          <span class="format-chip">YouTube</span>
+          <span class="duration-chip">${escapeHtml(formatDuration(info.duration))}</span>
+        </div>
+        <div class="video-info">
+          <strong class="author">${escapeHtml(info.uploader || "YouTube")}</strong>
+          <span class="meta" title="${escapeHtml(info.title)}">${escapeHtml(info.title)}</span>
+          ${button("mp4", "下載 MP4")}
+          ${button("mp3", "下載 MP3")}
+        </div>
+      </article>
+    </div>`;
+}
+
+function renderYouTubeSetup(message) {
+  elements.resultCount.textContent = "需要安裝本機元件";
+  const command = `powershell -ExecutionPolicy Bypass -File native-host\\install.ps1 -ExtensionId ${chrome.runtime.id}`;
+  setContent(`
+    <div class="error-state">
+      <div class="scanner" aria-hidden="true"><span></span></div>
+      <strong>YouTube 需要本機 yt-dlp</strong>
+      <p>${escapeHtml(message)}</p>
+      <p>在插件資料夾開啟 PowerShell，執行：</p>
+      <p><code>${escapeHtml(command)}</code></p>
+      <p>需先安裝 Node.js、yt-dlp 與 ffmpeg，完成後重新載入插件。</p>
+    </div>`);
+}
+
+async function scanYouTube(url) {
+  state.site = "YouTube";
+  state.videos = [];
+  elements.siteLabel.textContent = `YouTube · v${extensionVersion} · 本機 yt-dlp`;
+  const info = await youtubeRequest({ type: "info", url });
+  if (info?.type !== "info") {
+    if (info?.code === "HOST_MISSING" || info?.code === "HOST_EXITED") {
+      renderYouTubeSetup(info.message);
+      return;
+    }
+    throw new Error(info?.message || "無法取得 YouTube 影片資訊");
+  }
+
+  youtube.current = { ...info, url };
+  elements.resultCount.textContent = "找到 1 部 YouTube 影片";
+  setContent(youtubeCard(youtube.current));
+  elements.content.querySelectorAll("[data-yt-download]").forEach((button) => {
+    button.addEventListener("click", () => {
+      button.disabled = true;
+      youtubePort().postMessage({ type: "download", url, format: button.dataset.ytDownload, title: info.title });
+      showToast(`開始下載 ${button.dataset.ytDownload.toUpperCase()}（存到 Downloads）`);
+    });
+  });
+  updateYouTubeStatus();
+}
+
 async function scan() {
+  youtube.current = null;
   showLoading();
   try {
     const [tab] = await chromeCall(chrome.tabs.query, { active: true, currentWindow: true });
+    const youtubeUrl = utils.youtubeVideoUrl(tab?.url || "");
+    if (youtubeUrl) {
+      await scanYouTube(youtubeUrl);
+      return;
+    }
     if (!tab?.id || !isSupportedPageUrl(tab.url || "")) {
-      throw new Error("請先開啟 Threads、X 或 Pinterest，並將要下載的媒體捲到畫面中。");
+      throw new Error("請先開啟 Threads、X、Pinterest 或 YouTube 影片頁，並將要下載的媒體捲到畫面中。");
     }
 
     state.tabId = tab.id;

@@ -50,6 +50,33 @@ tack1031 - 2026-08-20.mp4
 tack1031 - 2026-08-20-2.mp4
 ```
 
+## YouTube（MP4／MP3，需本機 yt-dlp，僅 Windows）
+
+YouTube 影片網址有簽章保護，高畫質影像與聲音分開傳輸，因此插件不自行解析，而是透過 Chrome Native Messaging 呼叫你電腦上的 [yt-dlp](https://github.com/yt-dlp/yt-dlp) 與 ffmpeg 下載、合併及轉檔。
+
+1. 安裝相依工具：
+
+   ```powershell
+   winget install OpenJS.NodeJS yt-dlp.yt-dlp Gyan.FFmpeg
+   ```
+
+2. 到 `chrome://extensions/` 複製本插件的 ID（32 個英文字母）。
+3. 在插件資料夾開啟 PowerShell，執行（只寫入目前使用者的登錄檔 HKCU）：
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File native-host\install.ps1 -ExtensionId <插件 ID>
+   ```
+
+4. 重新載入插件，開啟 YouTube 影片頁（含 Shorts）並按「掃描」，選擇「下載 MP4」或「下載 MP3」。
+
+- MP4：最高畫質的 H.264＋AAC，合併為單一 MP4，相容性最好（4K 等只有 VP9／AV1 的畫質不會選用）。
+- MP3：最高音質，內嵌封面與標題資訊。
+- 檔名：`頻道名稱 - 日期 - 影片標題`，固定存到使用者的 `Downloads` 資料夾。
+- YouTube 改版導致失效時，先更新 yt-dlp：`winget upgrade yt-dlp.yt-dlp`。
+- 移除：`powershell -ExecutionPolicy Bypass -File native-host\uninstall.ps1`。
+
+YouTube 服務條款原則上禁止未經授權下載，請只下載你擁有權利或已取得授權的內容，並遵守下方的負責任使用聲明。
+
 ## 下載位置
 
 新安裝預設交由 Chrome 儲存至瀏覽器設定的下載資料夾，通常是 `Downloads`；即使該資料夾位於系統槽，也不需要插件額外取得磁碟權限。

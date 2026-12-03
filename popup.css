@@ -587,3 +587,18 @@ h1 { max-width: 220px; font-size: 14px; line-height: 1.22; letter-spacing: -0.02
   .download-bar { right: 16px; left: 16px; }
   .settings-sheet { right: 14px; left: 14px; }
 }
+
+/* YouTube card: two stacked download actions with per-format status. */
+.video-info [data-yt-status="mp3"] { margin-top: 6px; }
+.video-info [data-yt-download] { margin-top: 4px; }
+.download-button:disabled { opacity: 0.55; cursor: progress; }
+.error-state code {
+  display: block;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  font-size: 10px;
+  text-align: left;
+  word-break: break-all;
+  user-select: all;
+}

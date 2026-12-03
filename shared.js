@@ -126,6 +126,24 @@
     return [...records.values()];
   }
 
+  // Canonical watch URL for a YouTube video page (watch, shorts, live, embed,
+  // youtu.be, music), or "" when the URL is not a single video.
+  function youtubeVideoUrl(value) {
+    try {
+      const parsed = new URL(String(value || ""));
+      const host = parsed.hostname.toLowerCase().replace(/^(?:www|m|music)\./, "");
+      let id = "";
+      if (host === "youtu.be") id = parsed.pathname.split("/")[1] || "";
+      else if (host === "youtube.com") {
+        if (parsed.pathname === "/watch") id = parsed.searchParams.get("v") || "";
+        else id = parsed.pathname.match(/^\/(?:shorts|live|embed)\/([^/?#]+)/)?.[1] || "";
+      }
+      return /^[A-Za-z0-9_-]{11}$/.test(id) ? `https://www.youtube.com/watch?v=${id}` : "";
+    } catch {
+      return "";
+    }
+  }
+
   const api = Object.freeze({
     dateStamp,
     sanitizeSegment,
@@ -136,7 +154,8 @@
     variantKey,
     isDownloadableMediaUrl,
     bestCapturedVariants,
-    extractXMediaRecords
+    extractXMediaRecords,
+    youtubeVideoUrl
   });
 
   root.GlassGrabUtils = api;

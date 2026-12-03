@@ -91,6 +91,16 @@
     return [...groups.values()].sort((a, b) => b.capturedAt - a.capturedAt);
   }
 
+  // Stable per-video identity shared by X posters, MP4 variants and HLS URLs, e.g.
+  // pbs.twimg.com/amplify_video_thumb/<id>/img/a.jpg ↔ video.twimg.com/amplify_video/<id>/vid/.../b.mp4
+  function xMediaId(url) {
+    return String(url || "").match(/\/(?:amplify_video|ext_tw_video|tweet_video)(?:_thumb)?\/([^/.?#]+)/i)?.[1] || "";
+  }
+
+  function xStatusId(url) {
+    return String(url || "").match(/\/status(?:es)?\/(\d+)/i)?.[1] || "";
+  }
+
   function extractXMediaRecords(payload) {
     const records = new Map();
     const visited = new WeakSet();
@@ -112,6 +122,8 @@
             mediaKey: String(key),
             url: progressive.url,
             poster: value.media_url_https || value.media_url || "",
+            statusId: xStatusId(value.expanded_url),
+            position: Number(String(value.expanded_url || "").match(/\/(?:video|photo)\/(\d+)/i)?.[1]) || 0,
             duration: Math.round(Number(value.video_info.duration_millis) || 0) / 1000,
             width: Number(size.width) || 0,
             height: Number(size.height) || 0
@@ -136,6 +148,8 @@
     variantKey,
     isDownloadableMediaUrl,
     bestCapturedVariants,
+    xMediaId,
+    xStatusId,
     extractXMediaRecords
   });
 

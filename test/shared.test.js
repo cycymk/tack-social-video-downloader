@@ -141,3 +141,16 @@ test("media results default to All and expose GIF and MP4 filters", () => {
   assert.match(script, /mediaFilter: "all"/);
   assert.match(script, /filteredVideoEntries\(\)/);
 });
+
+test("X media records carry their post status ID and media ID helpers agree", () => {
+  const records = utils.extractXMediaRecords({
+    media_key: "7_222",
+    expanded_url: "https://x.com/someone/status/9002/video/1",
+    media_url_https: "https://pbs.twimg.com/ext_tw_video_thumb/222/pu/img/a.jpg",
+    video_info: { variants: [{ content_type: "video/mp4", bitrate: 1, url: "https://video.twimg.com/ext_tw_video/222/pu/vid/avc1/720x1280/a.mp4" }] }
+  });
+  assert.equal(records[0].statusId, "9002");
+  assert.equal(utils.xMediaId(records[0].poster), "222");
+  assert.equal(utils.xMediaId(records[0].url), "222");
+  assert.equal(utils.xMediaId("https://video.twimg.com/tweet_video/AbC_1.mp4"), "AbC_1");
+});

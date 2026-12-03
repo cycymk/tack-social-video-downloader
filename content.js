@@ -159,8 +159,26 @@
     }
   }
 
-  function scanVisibleVideos() {
-    const apiRecords = xMediaRecords();
+  const serverRenderedRecords = new Map();
+
+  // Records embedded in X's server-rendered HTML for the current URL (see
+  // GlassGrabUtils.extractXMediaRecordsFromHtml). Cached per URL.
+  async function xServerRenderedRecords() {
+    const url = location.href;
+    if (serverRenderedRecords.has(url)) return serverRenderedRecords.get(url);
+    let records = [];
+    try {
+      const response = await fetch(url, { cache: "no-store", credentials: "include" });
+      if (response.ok) records = utils.extractXMediaRecordsFromHtml(await response.text());
+    } catch {
+      records = [];
+    }
+    serverRenderedRecords.set(url, records);
+    return records;
+  }
+
+  function scanVisibleVideos(extraRecords = []) {
+    const apiRecords = [...xMediaRecords(), ...extraRecords];
     return [...document.querySelectorAll("video")]
       .filter(isVisible)
       .map((video, index) => {
@@ -190,7 +208,10 @@
       // Only the structured payload for the Pin ID in the current URL is safe to return.
       return pinterestMediaRecords();
     }
-    return scanVisibleVideos();
+    const items = scanVisibleVideos();
+    if (currentSite() !== "X" || !items.some((item) => item.needsPageReload)) return items;
+    const embedded = await xServerRenderedRecords();
+    return embedded.length ? scanVisibleVideos(embedded) : items;
   }
 
   function currentSite() {

@@ -65,6 +65,8 @@
       if (!/^https?:$/.test(parsed.protocol)) return false;
       const path = parsed.pathname.toLowerCase();
       if (/\.(?:m3u8|m4s|ts)$/.test(path)) return false;
+      // Meta players request DASH tracks piecewise; such a URL is only a fragment.
+      if (parsed.searchParams.has("bytestart") || parsed.searchParams.has("byteend")) return false;
 
       if (parsed.hostname.toLowerCase().endsWith("twimg.com")) {
         if (!/\.(?:mp4|m4v|mov)$/.test(path)) return false;
@@ -141,6 +143,111 @@
 
     visit(payload);
     return [...records.values()];
+  }
+
+  // Threads: every post links to /@author/post/<code>; API media carry that code.
+  function threadsPostCode(url) {
+    return String(url || "").match(/\/post\/([A-Za-z0-9_-]+)/)?.[1] || "";
+  }
+
+  function isThreadsApiUrl(url) {
+    try {
+      const parsed = new URL(String(url || ""), "https://www.threads.com");
+      return /(?:^|\.)threads\.(?:com|net)$/i.test(parsed.hostname) && /^\/(?:api\/)?graphql(?:\/|$)/i.test(parsed.pathname);
+    } catch {
+      return false;
+    }
+  }
+
+  function dashDuration(manifest) {
+    const match = String(manifest || "").match(/mediaPresentationDuration="PT(?:(\d+)H)?(?:(\d+)M)?(?:([\d.]+)S)?"/);
+    return match ? (Number(match[1]) || 0) * 3600 + (Number(match[2]) || 0) * 60 + (Number(match[3]) || 0) : 0;
+  }
+
+  // Threads plays DASH: separate audio and video tracks fetched in byte ranges.
+  // video_versions holds the complete MP4 with sound. Carousel items are filed
+  // under the code of the post that contains them, which is what the page links to.
+  function extractThreadsMediaRecords(payload) {
+    const records = new Map();
+
+    function add(media, post, position) {
+      const url = (media?.video_versions || []).map((version) => version?.url).find((value) => /^https?:/i.test(value || ""));
+      if (!url) return;
+      const key = `${post.code}:${position}`;
+      records.set(key, {
+        mediaKey: key,
+        postCode: post.code,
+        position,
+        url,
+        author: post.user?.username || "",
+        poster: media.image_versions2?.candidates?.[0]?.url || "",
+        duration: dashDuration(media.video_dash_manifest),
+        width: Number(media.original_width) || 0,
+        height: Number(media.original_height) || 0
+      });
+    }
+
+    function visit(value) {
+      if (!value || typeof value !== "object") return;
+      const carousel = Array.isArray(value.carousel_media) ? value.carousel_media : [];
+      if (typeof value.code === "string" && value.code) {
+        if (carousel.length) carousel.forEach((media, index) => add(media, value, index));
+        else add(value, value, 0);
+      }
+      for (const [key, child] of Object.entries(value)) {
+        if (key !== "carousel_media") visit(child);
+      }
+    }
+
+    visit(payload);
+    return [...records.values()];
+  }
+
+  // Pick the record for one <video> of a post. With several videos in the post,
+  // identify it by duration; use DOM order only when every video is in the DOM.
+  function matchThreadsRecord(records, { postCode, duration = 0, position = -1, videoCount = 0 }) {
+    if (!postCode) return null;
+    const byKey = new Map(records.filter((record) => record.postCode === postCode).map((record) => [record.mediaKey, record]));
+    const inPost = [...byKey.values()].sort((a, b) => a.position - b.position);
+    if (inPost.length <= 1) return inPost[0] || null;
+    const sameLength = Number.isFinite(duration) && duration > 0
+      ? inPost.filter((record) => record.duration && Math.abs(record.duration - duration) < 0.3)
+      : [];
+    if (sameLength.length === 1) return sameLength[0];
+    return videoCount === inPost.length ? inPost[position] || null : null;
+  }
+
+  function mergeVideos(visible, captured) {
+    const networkItems = bestCapturedVariants(captured);
+    const usedUrls = new Set();
+    const merged = [];
+
+    for (let index = 0; index < visible.length; index += 1) {
+      const item = visible[index];
+      const direct = [...item.sources]
+        .filter(isDownloadableMediaUrl)
+        .sort((a, b) => resolutionScore(b) - resolutionScore(a))[0];
+      // Only reuse a captured network URL when it is provably the same media.
+      // Without a shared media ID, a capture may be another video or just one
+      // DASH track, so the item is dropped and the panel asks for a reload.
+      const itemIds = new Set([item.poster, ...item.sources].map(xMediaId).filter(Boolean));
+      const network = networkItems.find((candidate) =>
+        !usedUrls.has(candidate.url) && itemIds.has(xMediaId(candidate.url)));
+      const url = direct || network?.url || "";
+      if (!url) continue;
+      usedUrls.add(url);
+      merged.push({ ...item, url, mediaType: item.mediaType === "gif" ? "gif" : "mp4" });
+    }
+
+    const unique = [];
+    const seen = new Set();
+    for (const video of merged) {
+      const key = variantKey(video.url);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      unique.push(video);
+    }
+    return unique;
   }
 
   // Canonical watch URL for a YouTube video page (watch, shorts, live, embed,
@@ -233,6 +340,11 @@
     extractXMediaRecords,
     extractXMediaRecordsFromHtml,
     isXApiUrl,
+    threadsPostCode,
+    isThreadsApiUrl,
+    extractThreadsMediaRecords,
+    matchThreadsRecord,
+    mergeVideos,
     youtubeVideoUrl
   });
 

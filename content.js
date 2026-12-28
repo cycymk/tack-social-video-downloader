@@ -105,6 +105,95 @@
     }
   }
 
+  // Nearest ancestor holding a Threads permalink, i.e. the post (or quoted post)
+  // this video belongs to. The timestamp link is the post's own permalink.
+  function threadsPost(video) {
+    for (let node = video.parentElement; node && node !== document.body; node = node.parentElement) {
+      const links = [...node.querySelectorAll('a[href*="/post/"]')];
+      const link = links.find((candidate) => candidate.querySelector?.("time")) || links[0];
+      if (link) return { container: node, url: new URL(link.getAttribute("href"), location.origin).href };
+    }
+    return { container: null, url: location.href };
+  }
+
+  function jsonScriptRecords(root) {
+    const records = [];
+    for (const script of root.querySelectorAll('script[type="application/json"]')) {
+      const source = script.textContent || "";
+      if (!source.includes("video_versions")) continue;
+      try {
+        records.push(...utils.extractThreadsMediaRecords(JSON.parse(source)));
+      } catch {
+        // Skip a script that is not plain JSON.
+      }
+    }
+    return records;
+  }
+
+  function threadsCapturedRecords() {
+    try {
+      return JSON.parse(document.documentElement.getAttribute("data-glassgrab-threads-media") || "[]");
+    } catch {
+      return [];
+    }
+  }
+
+  async function fetchThreadsPostRecords(postUrl) {
+    try {
+      // Threads embeds the media data only when the request asks for HTML.
+      const response = await fetch(postUrl, {
+        cache: "no-store",
+        credentials: "include",
+        headers: { Accept: "text/html" }
+      });
+      if (!response.ok) return [];
+      return jsonScriptRecords(new DOMParser().parseFromString(await response.text(), "text/html"));
+    } catch {
+      return [];
+    }
+  }
+
+  function scanThreadsVideos(records) {
+    return [...document.querySelectorAll("video")]
+      .filter(isVisible)
+      .map((video, index) => {
+        const post = threadsPost(video);
+        const siblings = post.container
+          ? [...post.container.querySelectorAll("video")].filter((other) => threadsPost(other).url === post.url)
+          : [video];
+        const record = utils.matchThreadsRecord(records, {
+          postCode: utils.threadsPostCode(post.url),
+          duration: video.duration,
+          position: siblings.indexOf(video),
+          videoCount: siblings.length
+        });
+        const sources = [...httpSources(video), record?.url].filter(Boolean);
+        const rect = video.getBoundingClientRect();
+        return {
+          domIndex: index,
+          author: cleanHandle(record?.author || contentHelpers.authorFromThreadsPostUrl(post.url)) || findAuthor(video),
+          postUrl: post.url,
+          poster: contentHelpers.findVideoPoster(video) || record?.poster || "",
+          sources: [...new Set(sources)],
+          hasBlobSource: /^blob:/i.test(video.currentSrc || video.src || ""),
+          needsPageReload: !sources.length,
+          duration: Number.isFinite(video.duration) ? video.duration : (record?.duration || 0),
+          width: video.videoWidth || record?.width || Math.round(rect.width),
+          height: video.videoHeight || record?.height || Math.round(rect.height),
+          mediaType: "mp4"
+        };
+      });
+  }
+
+  async function threadsMedia() {
+    const records = [...jsonScriptRecords(document), ...threadsCapturedRecords()];
+    const items = scanThreadsVideos(records);
+    const missing = [...new Set(items.filter((item) => item.needsPageReload && utils.threadsPostCode(item.postUrl)).map((item) => item.postUrl))];
+    if (!missing.length) return items;
+    const fetched = await Promise.all(missing.map(fetchThreadsPostRecords));
+    return scanThreadsVideos([...records, ...fetched.flat()]);
+  }
+
   function pinterestPinId() {
     return location.pathname.match(/\/pin\/(\d+)/i)?.[1] || "";
   }
@@ -208,6 +297,7 @@
       // Only the structured payload for the Pin ID in the current URL is safe to return.
       return pinterestMediaRecords();
     }
+    if (currentSite() === "Threads") return threadsMedia();
     const items = scanVisibleVideos();
     if (currentSite() !== "X" || !items.some((item) => item.needsPageReload)) return items;
     const embedded = await xServerRenderedRecords();

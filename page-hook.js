@@ -4,23 +4,30 @@
 
   const utils = window.GlassGrabUtils;
   const records = new Map();
-  const ATTRIBUTE = "data-glassgrab-x-media";
+  const isThreads = /(?:^|\.)threads\.(?:com|net)$/i.test(location.hostname);
+  const ATTRIBUTE = isThreads ? "data-glassgrab-threads-media" : "data-glassgrab-x-media";
+  const MAX_RECORDS = 300;
+  const extract = isThreads ? utils.extractThreadsMediaRecords : utils.extractXMediaRecords;
+  const isApiUrl = isThreads ? utils.isThreadsApiUrl : utils.isXApiUrl;
 
   function publish(payload) {
     try {
-      for (const record of utils.extractXMediaRecords(payload)) {
+      const found = extract(payload);
+      for (const record of found) {
+        records.delete(record.mediaKey);
         records.set(record.mediaKey, record);
       }
-      if (records.size && document.documentElement) {
+      while (records.size > MAX_RECORDS) records.delete(records.keys().next().value);
+      if (found.length && document.documentElement) {
         document.documentElement.setAttribute(ATTRIBUTE, JSON.stringify([...records.values()]));
       }
     } catch {
-      // X payloads change often. A malformed response must never disturb the page.
+      // Site payloads change often. A malformed response must never disturb the page.
     }
   }
 
   function inspectResponse(response, url) {
-    if (!utils.isXApiUrl(url || response?.url)) return;
+    if (!isApiUrl(url || response?.url)) return;
     response.clone().json().then(publish).catch(() => {});
   }
 
@@ -42,7 +49,7 @@
     return nativeOpen.call(this, method, url, ...rest);
   };
   XMLHttpRequest.prototype.send = function(...args) {
-    if (utils.isXApiUrl(this.__glassGrabUrl)) {
+    if (isApiUrl(this.__glassGrabUrl)) {
       this.addEventListener("load", () => {
         try {
           if (this.responseType === "json") publish(this.response);

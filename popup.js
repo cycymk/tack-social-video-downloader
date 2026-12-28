@@ -56,43 +56,6 @@ function filenameFor(video, index) {
   return utils.filenameFor(video, index, state.videos);
 }
 
-function mergeVideos(visible, captured) {
-  const networkItems = utils.bestCapturedVariants(captured);
-  const usedUrls = new Set();
-  const merged = [];
-
-  for (let index = 0; index < visible.length; index += 1) {
-    const item = visible[index];
-    const direct = [...item.sources]
-      .filter(utils.isDownloadableMediaUrl)
-      .sort((a, b) => utils.resolutionScore(b) - utils.resolutionScore(a))[0];
-    // Only reuse a captured network URL when it is provably the same media.
-    // X captures carry a media ID; picking "the most recent unused capture"
-    // otherwise hands every card whatever video played last.
-    const itemIds = new Set([item.poster, ...item.sources].map(utils.xMediaId).filter(Boolean));
-    const network = networkItems.find((candidate) => {
-      if (usedUrls.has(candidate.url)) return false;
-      const candidateId = utils.xMediaId(candidate.url);
-      if (itemIds.size) return itemIds.has(candidateId);
-      return !candidateId;
-    });
-    const url = direct || network?.url || "";
-    if (!url) continue;
-    usedUrls.add(url);
-    merged.push({ ...item, url, mediaType: item.mediaType === "gif" ? "gif" : "mp4" });
-  }
-
-  const unique = [];
-  const seen = new Set();
-  for (const video of merged) {
-    const key = utils.variantKey(video.url);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    unique.push(video);
-  }
-  return unique;
-}
-
 function formatDuration(seconds) {
   if (!seconds || !Number.isFinite(seconds)) return "影片";
   const minutes = Math.floor(seconds / 60);
@@ -281,7 +244,7 @@ async function scan() {
     if (!pageResult?.ok) throw new Error("無法讀取目前頁面，請重新整理後再試一次。");
     state.site = pageResult.site;
     const capturedItems = pageResult.site === "Pinterest" ? [] : (networkResult?.items || []);
-    state.videos = mergeVideos(pageResult.items || [], capturedItems);
+    state.videos = utils.mergeVideos(pageResult.items || [], capturedItems);
     elements.siteLabel.textContent = `${state.site} · v${extensionVersion} · 僅讀取目前畫面`;
     renderVideos();
     if (!state.videos.length && (pageResult.items || []).some((item) => item.needsPageReload)) {
@@ -289,7 +252,7 @@ async function scan() {
         <div class="empty-state">
           <div class="scanner" aria-hidden="true"><span></span></div>
           <strong>需要重新載入這篇貼文</strong>
-          <p>X 使用分段串流播放。更新擴充功能後請重新整理這個分頁，讓塔克小工具取得完整、有聲音的最高畫質 MP4。</p>
+          <p>${escapeHtml(state.site)} 使用分段串流播放。更新擴充功能後請重新整理這個分頁，讓塔克小工具取得完整、有聲音的最高畫質 MP4。</p>
         </div>`);
     }
   } catch (error) {
